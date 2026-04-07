@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oak Hill Map Search</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #d1d5db;
+      --accent: #0f766e;
+      --accent-soft: #dff7f4;
+      --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, Helvetica, sans-serif; background: var(--bg); color: var(--text); }
+    .app { max-width: 1400px; margin: 0 auto; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 32px; }
+    .sub { margin: 0 0 18px; color: var(--muted); }
+    .topbar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:18px; }
+    .status { padding:10px 12px; background:#eef6ff; border:1px solid #cfe1ff; border-radius:12px; font-size:14px; }
+    .file-wrap { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .file-wrap input[type=file] { max-width: 280px; }
+    .layout { display: grid; grid-template-columns: 480px 1fr; gap: 20px; align-items: start; }
+    .panel, .map-card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; }
+    .panel-inner, .map-inner { padding: 20px; }
+    .search-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    label { display: block; font-size: 13px; font-weight: bold; margin-bottom: 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    input[type=text] { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); font-size: 15px; }
+    .controls { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap:wrap; }
+    button { border: 0; border-radius: 12px; padding: 11px 14px; font-size: 14px; cursor: pointer; }
+    .primary { background: var(--accent); color: white; }
+    .secondary { background: #eef2f7; color: var(--text); }
+    .summary { font-size: 14px; color: var(--muted); margin-bottom: 10px; }
+    .results { max-height: 70vh; overflow: auto; border-top: 1px solid #edf0f4; }
+    .result { padding: 14px 16px; border-bottom: 1px solid #edf0f4; cursor: pointer; }
+    .result:hover { background: #fafafa; }
+    .result.active { background: var(--accent-soft); border-left: 4px solid var(--accent); padding-left: 12px; }
+    .name { font-size: 16px; font-weight: bold; margin-bottom: 4px; }
+    .meta { font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .map-shell { height: 70vh; min-height: 560px; border-top: 1px solid #edf0f4; }
+    iframe { width: 100%; height: 100%; border: 0; }
+    .details { display: grid; grid-template-columns: repeat(4, minmax(120px,1fr)); gap: 12px; margin-top: 14px; }
+    .detail { background: #f8fafc; border: 1px solid #e5e7eb; padding: 12px; border-radius: 14px; }
+    .detail .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+    .detail .v { font-size: 15px; font-weight: bold; word-break: break-word; }
+    .empty { color: var(--muted); padding: 24px 0; font-size: 15px; }
+    .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .muted { color: var(--muted); }
+    @media (max-width: 1080px) {
+      .layout { grid-template-columns: 1fr; }
+      .results { max-height: 360px; }
+      .map-shell { height: 60vh; min-height: 420px; }
+      .details { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 640px) {
+      .app { padding: 14px; }
+      .search-grid { grid-template-columns: 1fr; }
+      .details { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Oak Hill Search Interface</h1>
+    <p class="sub">Search by Column A (Last Name) and Column B (First Name). The matching row uses Column F (Latitude) and Column G (Longitude) to place a pin in Google Maps.</p>
+
+    <div class="topbar">
+      <div class="status" id="status">Loading <strong>Oak Hill Index.csv</strong>…</div>
+      <div class="file-wrap">
+        <label for="csvFile" style="margin:0;font-size:14px;text-transform:none;letter-spacing:0;color:var(--text);font-weight:600;">Or choose a CSV manually:</label>
+        <input id="csvFile" type="file" accept=".csv,text/csv" />
+      </div>
+    </div>
+
+    <div class="layout">
+      <section class="panel">
+        <div class="panel-inner">
+          <div class="search-grid">
+            <div>
+              <label for="lastName">Last Name (Column A)</label>
+              <input id="lastName" type="text" placeholder="Type all or part of a last name" />
+            </div>
+            <div>
+              <label for="firstName">First Name (Column B)</label>
+              <input id="firstName" type="text" placeholder="Type all or part of a first name" />
+            </div>
+          </div>
+          <div class="controls">
+            <button class="primary" id="searchBtn">Search</button>
+            <button class="secondary" id="clearBtn">Clear</button>
+            <button class="secondary" id="reloadBtn">Reload CSV</button>
+          </div>
+          <div class="summary" id="summary">No data loaded yet.</div>
+          <div class="hint">Best use: host this HTML and <strong>Oak Hill Index.csv</strong> in the same public folder. If you open the HTML directly from your computer and the CSV does not load, use the file picker above.</div>
+        </div>
+        <div class="results" id="results"></div>
+      </section>
+
+      <section class="map-card">
+        <div class="map-inner">
+          <div class="name" id="selectedName">No record selected</div>
+          <div class="meta" id="selectedMeta">Load the CSV and choose a row from the search results to place a pin on the map.</div>
+          <div class="details" id="selectedDetails"></div>
+        </div>
+        <div class="map-shell">
+          <iframe id="mapFrame" title="Google Map" src="https://www.google.com/maps?q=33.95019,-86.466751&z=18&output=embed"></iframe>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const CSV_FILENAME = 'Oak Hill Index.csv';
+    let data = [];
+    let filtered = [];
+    let activeIndex = 0;
+
+    const lastNameInput = document.getElementById('lastName');
+    const firstNameInput = document.getElementById('firstName');
+    const resultsEl = document.getElementById('results');
+    const summaryEl = document.getElementById('summary');
+    const mapFrame = document.getElementById('mapFrame');
+    const selectedName = document.getElementById('selectedName');
+    const selectedMeta = document.getElementById('selectedMeta');
+    const selectedDetails = document.getElementById('selectedDetails');
+    const statusEl = document.getElementById('status');
+    const fileInput = document.getElementById('csvFile');
+
+    function normalize(value) {
+      return (value || '').toLowerCase().trim();
+    }
+
+    function escapeHtml(value) {
+      return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function parseCSV(text) {
+      const rows = [];
+      let row = [];
+      let field = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const next = text[i + 1];
+
+        if (char === '"') {
+          if (inQuotes && next === '"') {
+            field += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (char === ',' && !inQuotes) {
+          row.push(field);
+          field = '';
+        } else if ((char === '\n' || char === '\r') && !inQuotes) {
+          if (char === '\r' && next === '\n') i++;
+          row.push(field);
+          if (row.some(cell => String(cell).trim() !== '')) rows.push(row);
+          row = [];
+          field = '';
+        } else {
+          field += char;
+        }
+      }
+
+      row.push(field);
+      if (row.some(cell => String(cell).trim() !== '')) rows.push(row);
+      return rows;
+    }
+
+    function isProbablyHeader(row) {
+      return normalize(row[0]) === 'last name' && normalize(row[1]) === 'first name';
+    }
+
+    function rowToRecord(row) {
+      const lastName = (row[0] || '').trim();
+      const firstName = (row[1] || '').trim();
+      const dob = (row[2] || '').trim();
+      const dod = (row[3] || '').trim();
+      const page = (row[4] || '').trim();
+      const lat = (row[5] || '').trim();
+      const lng = (row[6] || '').trim();
+
+      if (!lastName && !firstName) return null;
+      if (normalize(lastName) === 'column1') return null;
+      if (normalize(lastName) === 'last name') return null;
+      if (!lat || !lng || Number.isNaN(Number(lat)) || Number.isNaN(Number(lng))) return null;
+
+      return {
+        lastName,
+        firstName,
+        dob,
+        dod,
+        page,
+        lat,
+        lng,
+        fullName: [lastName, firstName].filter(Boolean).join(', ')
+      };
+    }
+
+    function loadRows(rows, sourceLabel) {
+      const bodyRows = isProbablyHeader(rows[0] || []) ? rows.slice(1) : rows;
+      data = bodyRows.map(rowToRecord).filter(Boolean);
+      data.sort((a, b) => (a.lastName + ' ' + a.firstName).localeCompare(b.lastName + ' ' + b.firstName));
+      filtered = [...data];
+      activeIndex = 0;
+      statusEl.innerHTML = `Loaded <strong>${data.length.toLocaleString()}</strong> searchable records from <strong>${escapeHtml(sourceLabel)}</strong>.`;
+      renderResults();
+    }
+
+    function renderSelection(record) {
+      if (!record) {
+        selectedName.textContent = 'No record selected';
+        selectedMeta.textContent = 'Load the CSV and choose a row from the search results to place a pin on the map.';
+        selectedDetails.innerHTML = '';
+        return;
+      }
+
+      selectedName.textContent = record.fullName || 'Unnamed record';
+      selectedMeta.textContent = `Page ${record.page || '—'} · Coordinates ${record.lat}, ${record.lng}`;
+      selectedDetails.innerHTML = `
+        <div class="detail"><div class="k">Last Name</div><div class="v">${escapeHtml(record.lastName || '—')}</div></div>
+        <div class="detail"><div class="k">First Name</div><div class="v">${escapeHtml(record.firstName || '—')}</div></div>
+        <div class="detail"><div class="k">DOB</div><div class="v">${escapeHtml(record.dob || '—')}</div></div>
+        <div class="detail"><div class="k">DOD</div><div class="v">${escapeHtml(record.dod || '—')}</div></div>
+        <div class="detail"><div class="k">Page</div><div class="v">${escapeHtml(record.page || '—')}</div></div>
+        <div class="detail"><div class="k">Latitude</div><div class="v">${escapeHtml(record.lat || '—')}</div></div>
+        <div class="detail"><div class="k">Longitude</div><div class="v">${escapeHtml(record.lng || '—')}</div></div>
+        <div class="detail"><div class="k">Open in Google Maps</div><div class="v"><a href="https://www.google.com/maps?q=${encodeURIComponent(record.lat + ',' + record.lng)}" target="_blank" rel="noopener noreferrer">View location</a></div></div>
+      `;
+      mapFrame.src = `https://www.google.com/maps?q=${encodeURIComponent(record.lat + ',' + record.lng)}&z=20&output=embed`;
+    }
+
+    function renderResults() {
+      if (!data.length) {
+        summaryEl.textContent = 'No data loaded yet.';
+        resultsEl.innerHTML = '<div class="empty">The page is ready, but it does not have CSV data yet.</div>';
+        renderSelection(null);
+        return;
+      }
+
+      if (!filtered.length) {
+        summaryEl.textContent = '0 matches';
+        resultsEl.innerHTML = '<div class="empty">No records matched your search.</div>';
+        renderSelection(null);
+        return;
+      }
+
+      summaryEl.textContent = `${filtered.length.toLocaleString()} match${filtered.length === 1 ? '' : 'es'}`;
+      resultsEl.innerHTML = filtered.map((record, index) => `
+        <div class="result ${index === activeIndex ? 'active' : ''}" data-index="${index}">
+          <div class="name">${escapeHtml(record.fullName || 'Unnamed record')}</div>
+          <div class="meta">DOB: ${escapeHtml(record.dob || '—')} · DOD: ${escapeHtml(record.dod || '—')}<br>Page: ${escapeHtml(record.page || '—')} · Lat/Lng: ${escapeHtml(record.lat)}, ${escapeHtml(record.lng)}</div>
+        </div>
+      `).join('');
+
+      renderSelection(filtered[activeIndex]);
+
+      resultsEl.querySelectorAll('.result').forEach(item => {
+        item.addEventListener('click', () => {
+          activeIndex = Number(item.dataset.index || 0);
+          renderResults();
+        });
+      });
+    }
+
+    function runSearch() {
+      const last = normalize(lastNameInput.value);
+      const first = normalize(firstNameInput.value);
+      filtered = data.filter(row => {
+        const lastOk = !last || normalize(row.lastName).includes(last);
+        const firstOk = !first || normalize(row.firstName).includes(first);
+        return lastOk && firstOk;
+      });
+      filtered.sort((a, b) => (a.lastName + ' ' + a.firstName).localeCompare(b.lastName + ' ' + b.firstName));
+      activeIndex = 0;
+      renderResults();
+    }
+
+    async function loadBundledCSV() {
+      statusEl.innerHTML = `Loading <strong>${escapeHtml(CSV_FILENAME)}</strong>…`;
+      try {
+        const response = await fetch(CSV_FILENAME, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const buffer = await response.arrayBuffer();
+        const text = new TextDecoder('windows-1252').decode(buffer);
+        loadRows(parseCSV(text), CSV_FILENAME);
+      } catch (error) {
+        statusEl.innerHTML = `Could not auto-load <strong>${escapeHtml(CSV_FILENAME)}</strong>. This is normal when the HTML is opened directly from your computer. Use the file picker above, or host both files together publicly.`;
+        data = [];
+        filtered = [];
+        activeIndex = 0;
+        renderResults();
+      }
+    }
+
+    fileInput.addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const buffer = await file.arrayBuffer();
+      const text = new TextDecoder('windows-1252').decode(buffer);
+      loadRows(parseCSV(text), file.name);
+    });
+
+    document.getElementById('searchBtn').addEventListener('click', runSearch);
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      lastNameInput.value = '';
+      firstNameInput.value = '';
+      filtered = [...data].sort((a, b) => (a.lastName + ' ' + a.firstName).localeCompare(b.lastName + ' ' + b.firstName));
+      activeIndex = 0;
+      renderResults();
+    });
+    document.getElementById('reloadBtn').addEventListener('click', loadBundledCSV);
+    lastNameInput.addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
+    firstNameInput.addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
+
+    renderResults();
+    loadBundledCSV();
+  </script>
+</body>
+</html>
